@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "rmbusch.aerial-screensaver",
+  "name": "Aerial Screensaver",
+  "version": "1.0.0",
+  "author": "rmbusch",
+  "license": "MIT",
+  "description": "Native hardware-accelerated Apple Aerial video screensaver for Omarchy using Quickshell + QtMultimedia (VA-API), with smart streaming + LRU caching, time-of-day matching, multi-monitor support, and optional Apple TV-style clock & location HUD.",
+  "keepLoaded": true,
+  "kinds": [
+    "service",
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Aerial Screensaver",
+    "description": "Control and preview the native Apple Aerial video screensaver.",
+    "category": "System",
+    "allowMultiple": false,
+    "defaultSection": "tray",
+    "defaults": {
+      "showBarIcon": true
+    },
+    "schema": [
+      {
+        "key": "showBarIcon",
+        "type": "boolean",
+        "label": "Show bar icon",
+        "description": "Show the Aerial icon in the bar or tray drawer.",
+        "defaultValue": true
+      }
+    ]
+  }
+}
