@@ -181,7 +181,7 @@ Item {
         maxW = screens[i].width * (screens[i].devicePixelRatio || 1)
       }
     }
-    var qKey = AerialModel.resolveQualityKey(root.settings.quality, maxW, root.onBattery)
+    var qKey = AerialModel.resolveQualityKey(root.settings.quality, maxW, root.onBattery, root.settings.playbackRate)
     var skipped = skippedMap || ({})
 
     function collectUncached(settingsObj) {
@@ -325,7 +325,7 @@ Item {
       var scr = screens[i]
       if (!scr) continue
       var physW = scr.width * (scr.devicePixelRatio || 1)
-      var qKey = AerialModel.resolveQualityKey(root.settings.quality, physW, root.onBattery)
+      var qKey = AerialModel.resolveQualityKey(root.settings.quality, physW, root.onBattery, root.settings.playbackRate)
       var pick = null
 
       if (root.settings.multiMonitor === "same" && sharedPick) {
@@ -352,7 +352,8 @@ Item {
           caption: pick.caption,
           filename: pick.filename,
           url: pick.url,
-          isCached: pick.isCached
+          isCached: pick.isCached,
+          sourceFpsHint: pick.sourceFpsHint || 0
         }
         if (!firstCaption && pick.caption) firstCaption = pick.caption
         if (pick.isCached && pick.filename) touchCachedFile(pick.filename)
@@ -594,6 +595,8 @@ Item {
         showing: root.active
         videoSource: assigned ? assigned.source : ""
         captionText: assigned ? assigned.caption : ""
+        playbackRate: root.settings.playbackRate
+        sourceFpsHint: assigned ? (assigned.sourceFpsHint || 0) : 0
         showClock: root.settings.showClock
         showCaption: root.settings.showCaption
         grabKeyboard: true

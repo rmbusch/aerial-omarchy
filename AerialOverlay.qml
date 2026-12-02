@@ -3,6 +3,7 @@ import QtMultimedia
 import Quickshell
 import Quickshell.Wayland
 import qs.Commons as Commons
+import "AerialModel.js" as AerialModel
 
 PanelWindow {
   id: overlay
@@ -11,6 +12,8 @@ PanelWindow {
   required property bool showing
   required property string videoSource
   required property string captionText
+  required property real playbackRate
+  property real sourceFpsHint: 0
   required property bool showClock
   required property bool showCaption
   required property bool grabKeyboard
@@ -40,8 +43,20 @@ PanelWindow {
   property real anchorMouseX: -1
   property real anchorMouseY: -1
   property bool videoReady: false
+  property real detectedFps: 0
+  readonly property real effectiveRate: AerialModel.effectivePlaybackRate(
+    overlay.playbackRate,
+    overlay.detectedFps > 0 ? overlay.detectedFps : overlay.sourceFpsHint
+  )
   property string clockTime: ""
   property string clockDate: ""
+
+  function syncDetectedFps() {
+    var fps = Number(player.metaData.value(MediaMetaData.VideoFrameRate) || 0)
+    if (isFinite(fps) && fps > 0) {
+      overlay.detectedFps = fps
+    }
+  }
 
   function refreshClock() {
     var now = new Date()
@@ -56,6 +71,7 @@ PanelWindow {
       pointerPrimed = false
       anchorMouseX = -1
       anchorMouseY = -1
+      detectedFps = 0
       refreshClock()
       if (videoSource !== "") {
         player.source = videoSource
@@ -68,6 +84,7 @@ PanelWindow {
 
   onVideoSourceChanged: {
     videoReady = false
+    detectedFps = 0
     if (showing && videoSource !== "") {
       player.source = videoSource
       player.play()
@@ -99,9 +116,13 @@ PanelWindow {
     audioOutput: null
     videoOutput: videoOut
     loops: 1
+    playbackRate: overlay.effectiveRate
+
+    onMetaDataChanged: overlay.syncDetectedFps()
 
     onMediaStatusChanged: {
       if (mediaStatus === MediaPlayer.BufferedMedia || mediaStatus === MediaPlayer.LoadedMedia) {
+        overlay.syncDetectedFps()
         if (overlay.showing && playbackState !== MediaPlayer.PlayingState) {
           player.play()
         }

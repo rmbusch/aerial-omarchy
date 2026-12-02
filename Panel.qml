@@ -316,6 +316,38 @@ Panel {
             }
           }
 
+          // Playback Speed
+          Column {
+            width: parent.width
+            spacing: Style.space(6)
+
+            PanelSectionHeader {
+              text: "SPEED"
+              foreground: root.foreground
+              fontFamily: root.fontFamily
+            }
+
+            Flow {
+              width: parent.width
+              spacing: Style.space(6)
+
+              Repeater {
+                model: [
+                  { key: 0.25, label: "0.25×" },
+                  { key: 0.5, label: "0.5×" },
+                  { key: 0.75, label: "0.75×" },
+                  { key: 1, label: "1×" }
+                ]
+                PillButton {
+                  required property var modelData
+                  label: modelData.label
+                  selected: Math.abs(root.cfg.playbackRate - modelData.key) < 0.01
+                  onClicked: root.setSetting("playbackRate", modelData.key)
+                }
+              }
+            }
+          }
+
           // Time of Day
           Column {
             width: parent.width
