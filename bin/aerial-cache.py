@@ -19,6 +19,7 @@ from pathlib import Path
 
 CATALOG_URL = "https://raw.githubusercontent.com/OrangeJedi/Aerial/master/videos.json"
 MAX_CATALOG_BYTES = 4 * 1024 * 1024
+MAX_SINGLE_VIDEO_BYTES = 2 * 1_000_000_000
 CATALOG_TIMEOUT_SEC = 15
 DOWNLOAD_TIMEOUT_SEC = 30
 VIDEO_EXTS = {".mov", ".mp4", ".mkv", ".webm"}
@@ -288,7 +289,49 @@ def cmd_prefetch(raw_url: str, max_gb_str: str, fill_mode: bool = False) -> int:
         return 0
 
     existing_cached, existing_bytes = scan_cached_videos()
-    if fill_mode and (cap_bytes <= 0 or existing_bytes >= cap_bytes):
+    if cap_bytes <= 0:
+        if fill_mode:
+            print(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "downloaded": False,
+                        "filename": filename,
+                        "evicted": 0,
+                        "cacheFull": True,
+                        "cachedCount": len(existing_cached),
+                        "cachedBytes": existing_bytes,
+                        "cachedFiles": existing_cached,
+                    }
+                )
+            )
+            return 0
+        print(json.dumps({"ok": False, "error": "cache limit is 0"}))
+        return 1
+
+    if fill_mode and existing_bytes >= cap_bytes:
+        print(
+            json.dumps(
+                {
+                    "ok": True,
+                    "downloaded": False,
+                    "filename": filename,
+                    "evicted": 0,
+                    "cacheFull": True,
+                    "cachedCount": len(existing_cached),
+                    "cachedBytes": existing_bytes,
+                    "cachedFiles": existing_cached,
+                }
+            )
+        )
+        return 0
+
+    transfer_budget = (
+        min(max(0, cap_bytes - existing_bytes), MAX_SINGLE_VIDEO_BYTES)
+        if fill_mode
+        else min(cap_bytes, MAX_SINGLE_VIDEO_BYTES)
+    )
+    if transfer_budget <= 0:
         print(
             json.dumps(
                 {
@@ -317,43 +360,63 @@ def cmd_prefetch(raw_url: str, max_gb_str: str, fill_mode: bool = False) -> int:
         _cleanup_part()
         raise SystemExit(143)
 
+    def _reject_oversized(content_length: int = 0) -> int:
+        _cleanup_part()
+        if fill_mode:
+            print(
+                json.dumps(
+                    {
+                        "ok": True,
+                        "downloaded": False,
+                        "skippedTooLarge": True,
+                        "contentLength": content_length,
+                        "filename": filename,
+                        "evicted": 0,
+                        "cacheFull": False,
+                        "cachedCount": len(existing_cached),
+                        "cachedBytes": existing_bytes,
+                        "cachedFiles": existing_cached,
+                    }
+                )
+            )
+            return 0
+        print(json.dumps({"ok": False, "error": "video exceeds cache byte budget"}))
+        return 1
+
     prev_sigterm = signal.signal(signal.SIGTERM, _handle_term)
     prev_sigint = signal.signal(signal.SIGINT, _handle_term)
 
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "aerial-omarchy/1.0"})
         with urllib.request.urlopen(req, timeout=DOWNLOAD_TIMEOUT_SEC) as resp:
-            if fill_mode and cap_bytes > 0:
-                cl_raw = resp.headers.get("Content-Length")
-                try:
-                    content_length = int(cl_raw) if cl_raw else 0
-                except ValueError:
-                    content_length = 0
-                if content_length > 0 and existing_bytes > 0 and (existing_bytes + content_length) > cap_bytes:
-                    print(
-                        json.dumps(
-                            {
-                                "ok": True,
-                                "downloaded": False,
-                                "skippedTooLarge": True,
-                                "contentLength": content_length,
-                                "filename": filename,
-                                "evicted": 0,
-                                "cacheFull": False,
-                                "cachedCount": len(existing_cached),
-                                "cachedBytes": existing_bytes,
-                                "cachedFiles": existing_cached,
-                            }
-                        )
-                    )
-                    return 0
+            cl_raw = resp.headers.get("Content-Length") if resp.headers else None
+            try:
+                content_length = int(cl_raw) if cl_raw else 0
+            except ValueError:
+                content_length = 0
+            if content_length > transfer_budget:
+                return _reject_oversized(content_length)
 
+            bytes_written = 0
+            oversized = False
             with part.open("wb") as fh:
                 while True:
-                    chunk = resp.read(256 * 1024)
+                    read_size = min(256 * 1024, (transfer_budget - bytes_written) + 1)
+                    chunk = resp.read(read_size)
                     if not chunk:
                         break
+                    if bytes_written + len(chunk) > transfer_budget:
+                        oversized = True
+                        break
                     fh.write(chunk)
+                    bytes_written += len(chunk)
+
+            if oversized:
+                return _reject_oversized(bytes_written + len(chunk))
+            if bytes_written <= 0:
+                _cleanup_part()
+                print(json.dumps({"ok": False, "error": "empty download"}))
+                return 1
         os.replace(part, target)
     except Exception as exc:
         _cleanup_part()

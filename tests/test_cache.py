@@ -86,8 +86,101 @@ def test_fill_mode_respects_cap():
         assert (vids / "existing.mov").exists()
 
 
+def test_prefetch_byte_budget_enforced():
+    import io
+    import json
+    from contextlib import redirect_stdout
+
+    class _FakeResp:
+        def __init__(self, chunks, headers=None):
+            self._chunks = list(chunks)
+            self.headers = headers or {}
+
+        def read(self, _n=-1):
+            return self._chunks.pop(0) if self._chunks else b""
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+    orig_urlopen = mod.urllib.request.urlopen
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            vids = Path(tmp) / "videos"
+            vids.mkdir()
+            mod.VIDEOS_DIR = vids
+
+            # 1. Oversized stream without Content-Length in normal mode is aborted & .part deleted
+            mod.urllib.request.urlopen = lambda _req, timeout=30: _FakeResp([b"a" * 600, b"b" * 600])
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = mod.cmd_prefetch(
+                    "http://sylvan.apple.com/Aerials/2x/Videos/huge_clip.mov",
+                    "0.000001",  # 1000-byte cap
+                    fill_mode=False,
+                )
+            assert rc == 1
+            payload = json.loads(buf.getvalue())
+            assert payload["ok"] is False
+            assert not (vids / "huge_clip.mov").exists()
+            assert list(vids.iterdir()) == []
+
+            # 2. Oversized Content-Length rejected before writing anything (even when cache is empty)
+            mod.urllib.request.urlopen = lambda _req, timeout=30: _FakeResp(
+                [b"a" * 2000], headers={"Content-Length": "2000"}
+            )
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = mod.cmd_prefetch(
+                    "http://sylvan.apple.com/Aerials/2x/Videos/cl_huge.mov",
+                    "0.000001",
+                    fill_mode=False,
+                )
+            assert rc == 1
+            assert list(vids.iterdir()) == []
+
+            # 3. Fill mode enforces remaining budget (existing 600B + 500B > 1000B) without Content-Length
+            (vids / "existing.mov").write_bytes(b"e" * 600)
+            mod.urllib.request.urlopen = lambda _req, timeout=30: _FakeResp([b"c" * 300, b"d" * 200])
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = mod.cmd_prefetch(
+                    "http://sylvan.apple.com/Aerials/2x/Videos/too_big_for_remaining.mov",
+                    "0.000001",
+                    fill_mode=True,
+                )
+            assert rc == 0
+            payload = json.loads(buf.getvalue())
+            assert payload["ok"] is True
+            assert payload["downloaded"] is False
+            assert payload["skippedTooLarge"] is True
+            assert not (vids / "too_big_for_remaining.mov").exists()
+            assert sorted(p.name for p in vids.iterdir()) == ["existing.mov"]
+
+            # 4. Download within remaining budget succeeds cleanly
+            mod.urllib.request.urlopen = lambda _req, timeout=30: _FakeResp([b"ok" * 150])
+            buf = io.StringIO()
+            with redirect_stdout(buf):
+                rc = mod.cmd_prefetch(
+                    "http://sylvan.apple.com/Aerials/2x/Videos/fits.mov",
+                    "0.000001",
+                    fill_mode=True,
+                )
+            assert rc == 0
+            payload = json.loads(buf.getvalue())
+            assert payload["ok"] is True
+            assert payload["downloaded"] is True
+            assert (vids / "fits.mov").stat().st_size == 300
+            assert sorted(p.name for p in vids.iterdir()) == ["existing.mov", "fits.mov"]
+    finally:
+        mod.urllib.request.urlopen = orig_urlopen
+
+
 if __name__ == "__main__":
     test_sanitize_catalog()
     test_lru_eviction()
     test_fill_mode_respects_cap()
+    test_prefetch_byte_budget_enforced()
     print("test_cache.py: all assertions passed")
