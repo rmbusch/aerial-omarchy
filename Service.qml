@@ -33,6 +33,8 @@ Item {
   property bool stayAwake: false
   property bool stayAwakeLoaded: false
   property int idleScreensaverSeconds: 150
+  property bool shellConfigLoaded: false
+  property bool rearmingIdleMonitor: false
 
   property var catalog: []
   property var cachedFiles: ({})
@@ -62,7 +64,8 @@ Item {
   readonly property bool onBattery: !!UPower.onBattery
   onOnBatteryChanged: if (settingsLoaded) publishStatus()
   readonly property bool cacheOnlyActive: AerialModel.isCacheOnlyActive(settings, onBattery)
-  readonly property bool idleTriggerEnabled: settingsLoaded && stayAwakeLoaded && settings.enabled && !stayAwake && idleScreensaverSeconds > 0
+  readonly property bool idleTriggerEnabled: settingsLoaded && stayAwakeLoaded && shellConfigLoaded && settings.enabled && !stayAwake && idleScreensaverSeconds > 0
+  readonly property bool monitorIsIdle: !!(idleMonitorLoader.item && idleMonitorLoader.item.isIdle)
 
   function logEvent(event, details) {
     var msg = "aerial-omarchy " + event + (details ? ": " + details : "")
@@ -468,13 +471,27 @@ Item {
     if (!stayAwakeProbe.running) stayAwakeProbe.running = true
   }
 
+  function rearmIdleMonitor() {
+    if (root.rearmingIdleMonitor) return
+    root.rearmingIdleMonitor = true
+    Qt.callLater(function() {
+      root.rearmingIdleMonitor = false
+    })
+  }
+
   function readShellIdleConfig(text) {
+    var prevSeconds = root.idleScreensaverSeconds
     try {
       var parsed = JSON.parse(String(text || "{}"))
       var sec = parsed && parsed.idle && parsed.idle.screensaver !== undefined
         ? Number(parsed.idle.screensaver) : 150
       if (isFinite(sec) && sec >= 0) root.idleScreensaverSeconds = Math.round(sec)
     } catch (e) {}
+    var wasLoaded = root.shellConfigLoaded
+    root.shellConfigLoaded = true
+    if (wasLoaded && root.idleScreensaverSeconds !== prevSeconds) {
+      rearmIdleMonitor()
+    }
     publishStatus()
   }
 
@@ -566,16 +583,23 @@ Item {
     }
   }
 
-  IdleMonitor {
-    id: idleMonitor
-    enabled: root.idleTriggerEnabled
-    timeout: Math.max(1, root.idleScreensaverSeconds)
-    respectInhibitors: true
-    onIsIdleChanged: {
-      if (idleMonitor.isIdle) {
-        root.checkLockedAndLaunch()
-      } else if (root.active) {
-        root.stop("idle-activity")
+  // Quickshell 0.3.x bug: mutating IdleMonitor.timeout after instantiation
+  // breaks the underlying Wayland ext_idle_notification_v1 so isIdle never
+  // fires. Mount via Loader only after shell.json loads, and recreate cleanly
+  // whenever idleScreensaverSeconds changes (e.g. AC <-> battery transitions).
+  Loader {
+    id: idleMonitorLoader
+    active: root.idleTriggerEnabled && !root.rearmingIdleMonitor
+    sourceComponent: IdleMonitor {
+      enabled: true
+      timeout: Math.max(1, root.idleScreensaverSeconds)
+      respectInhibitors: true
+      onIsIdleChanged: {
+        if (isIdle) {
+          root.checkLockedAndLaunch()
+        } else if (root.active) {
+          root.stop("idle-activity")
+        }
       }
     }
   }
@@ -624,7 +648,10 @@ Item {
     watchChanges: true
     printErrors: false
     onLoaded: root.readShellIdleConfig(text())
-    onLoadFailed: root.publishStatus()
+    onLoadFailed: {
+      root.shellConfigLoaded = true
+      root.publishStatus()
+    }
     onFileChanged: reload()
   }
 
@@ -663,7 +690,7 @@ Item {
     onExited: {
       var locked = lockProbe.output === "true"
       if (lockProbe.mode === "launch") {
-        if (!locked && idleMonitor.isIdle && root.idleTriggerEnabled) {
+        if (!locked && root.monitorIsIdle && root.idleTriggerEnabled) {
           root.launch("idle")
         }
       } else if (lockProbe.mode === "guard" && locked && root.active) {
