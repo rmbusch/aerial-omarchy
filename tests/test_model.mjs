@@ -24,7 +24,7 @@ const norm = sandbox.normalizeSettings({
 })
 assert.equal(norm.enabled, false)
 assert.equal(norm.quality, "auto")
-assert.equal(norm.playbackRate, 0.5)
+assert.equal(norm.playbackRate, 0.8)
 assert.equal(norm.timeOfDay, "night")
 assert.deepEqual([...norm.categories], ["space"])
 assert.equal(norm.cacheLimitGb, 5)
@@ -34,9 +34,10 @@ assert.equal(norm.localVideoDir, "/tmp/vids")
 
 // 1a. Playback rate normalization & smooth FPS floor
 assert.equal(sandbox.normalizeSettings({ playbackRate: 0.25 }).playbackRate, 0.25)
+assert.equal(sandbox.normalizeSettings({ playbackRate: 0.8 }).playbackRate, 0.8)
 assert.equal(sandbox.normalizeSettings({ playbackRate: 1.0 }).playbackRate, 1)
-assert.equal(sandbox.normalizeSettings({ playbackRate: 0.05 }).playbackRate, 0.5)
-assert.equal(sandbox.normalizeSettings({ playbackRate: 9 }).playbackRate, 0.5)
+assert.equal(sandbox.normalizeSettings({ playbackRate: 0.05 }).playbackRate, 0.8)
+assert.equal(sandbox.normalizeSettings({ playbackRate: 9 }).playbackRate, 0.8)
 
 assert.equal(sandbox.effectivePlaybackRate(0.5, 239.76), 0.5)
 assert.equal(sandbox.effectivePlaybackRate(0.25, 239.76), 0.25)
@@ -62,14 +63,16 @@ assert.equal(
 assert.equal(sandbox.normalizeAppleUrl("https://evil.example/video.mov"), "")
 assert.equal(sandbox.normalizeAppleUrl("javascript:alert(1)"), "")
 
-// 3. Quality auto-selection (including 240 fps slow-motion preference in 4K)
+// 3. Quality auto-selection (standard 30 fps 4K/1080p by default; 4K 240fps is explicit opt-in)
 assert.equal(sandbox.resolveQualityKey("auto", 5120, false), "H2654k")
 assert.equal(sandbox.resolveQualityKey("auto", 5120, false, 1.0), "H2654k")
-assert.equal(sandbox.resolveQualityKey("auto", 5120, false, 0.5), "H2654k240")
+assert.equal(sandbox.resolveQualityKey("auto", 5120, false, 0.5), "H2654k")
 assert.equal(sandbox.resolveQualityKey("auto", 5120, true, 0.5), "H2651080p")
 assert.equal(sandbox.resolveQualityKey("auto", 1920, false, 0.5), "H2651080p")
 assert.equal(sandbox.resolveQualityKey("4k", 1920, true, 1.0), "H2654k")
-assert.equal(sandbox.resolveQualityKey("4k", 1920, true, 0.5), "H2654k240")
+assert.equal(sandbox.resolveQualityKey("4k", 1920, true, 0.5), "H2654k")
+assert.equal(sandbox.resolveQualityKey("4k-240", 1920, true, 0.5), "H2654k240")
+assert.equal(sandbox.resolveQualityKey("4k-240", 5120, false, 0.25), "H2654k240")
 
 // 4. Time-of-day & category filtering + markup sanitization in captions
 const catalog = [
@@ -127,7 +130,8 @@ assert.equal(crossResPick.isCached, true)
 assert.equal(crossResPick.cachedPath, "/tmp/china_4k.mov")
 assert.equal(crossResPick.sourceFpsHint, 29.97)
 
-// 6. 240 fps variant exposes 239.76 fps hint for true half-speed playback
+// 6. 240 fps variant exposes 239.76 fps hint for opt-in ultra-slow-mo, and standard 4K
+//    does NOT fall back to a cached 240 fps file when preferring cached clips.
 const slowMoPick = sandbox.pickNextClip(
   [catalog[0]],
   {},
@@ -138,5 +142,17 @@ const slowMoPick = sandbox.pickNextClip(
 )
 assert.equal(slowMoPick.url, "http://sylvan.apple.com/Aerials/2x/Videos/china_4k_240p.mov")
 assert.equal(slowMoPick.sourceFpsHint, 239.76)
+
+const no240Fallback = sandbox.pickNextClip(
+  [catalog[0]],
+  { "china_4k_240p.mov": "/tmp/china_4k_240p.mov" },
+  {},
+  "H2654k",
+  true,
+  () => 0
+)
+assert.equal(no240Fallback.url, "http://sylvan.apple.com/Aerials/2x/Videos/china_4k.mov")
+assert.equal(no240Fallback.isCached, false)
+assert.equal(no240Fallback.sourceFpsHint, 29.97)
 
 console.log("test_model.mjs: all assertions passed")

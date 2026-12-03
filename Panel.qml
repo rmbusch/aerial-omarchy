@@ -303,6 +303,7 @@ Panel {
                 model: [
                   { key: "auto", label: "Auto" },
                   { key: "4k", label: "4K HEVC" },
+                  { key: "4k-240", label: "4K 240fps (heavy power usage)" },
                   { key: "1080p", label: "1080p HEVC" },
                   { key: "1080p-h264", label: "1080p H.264" }
                 ]
@@ -335,7 +336,7 @@ Panel {
                 model: [
                   { key: 0.25, label: "0.25×" },
                   { key: 0.5, label: "0.5×" },
-                  { key: 0.75, label: "0.75×" },
+                  { key: 0.8, label: "0.8×" },
                   { key: 1, label: "1×" }
                 ]
                 PillButton {
@@ -345,6 +346,17 @@ Panel {
                   onClicked: root.setSetting("playbackRate", modelData.key)
                 }
               }
+            }
+
+            Text {
+              visible: root.cfg.playbackRate < 0.79 && root.cfg.quality !== "4k-240"
+              width: parent.width
+              text: "30 fps streams clamp to 0.8× (24 fps) to stay smooth — choose 4K 240fps for slower speeds."
+              textFormat: Text.PlainText
+              color: root.dim
+              font.family: root.fontFamily
+              font.pixelSize: Style.font.bodySmall
+              wrapMode: Text.WordWrap
             }
           }
 

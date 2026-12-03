@@ -1,11 +1,11 @@
 .pragma library
 
 var ALL_CATEGORIES = ["landscape", "cityscape", "underwater", "space"]
-var VALID_QUALITIES = ["auto", "4k", "1080p", "1080p-h264"]
+var VALID_QUALITIES = ["auto", "4k", "4k-240", "1080p", "1080p-h264"]
 var VALID_TIME_MODES = ["auto", "all", "day", "night"]
 var VALID_MULTI_MONITOR = ["different", "same"]
 var VALID_CACHE_ONLY_MODES = ["always", "battery", "never"]
-var DEFAULT_PLAYBACK_RATE = 0.5
+var DEFAULT_PLAYBACK_RATE = 0.8
 var MIN_PLAYBACK_RATE = 0.25
 var MAX_PLAYBACK_RATE = 2.0
 var MIN_SMOOTH_FPS = 23.976
@@ -123,16 +123,15 @@ function effectivePlaybackRate(requestedRate, sourceFps) {
 }
 
 function resolveQualityKey(settingQuality, screenWidth, onBattery, playbackRate) {
-  var rate = Number(playbackRate)
-  var wantHighFps = isFinite(rate) && rate > 0 && rate < 0.8
-  if (settingQuality === "4k") return wantHighFps ? "H2654k240" : "H2654k"
+  if (settingQuality === "4k-240") return "H2654k240"
+  if (settingQuality === "4k") return "H2654k"
   if (settingQuality === "1080p") return "H2651080p"
   if (settingQuality === "1080p-h264") return "H2641080p"
 
-  // Auto: 4K HEVC on AC + high-res (>= 2560px) screens; 1080p HEVC on battery or <= 1920px panels.
-  // When slow-motion playback (< 0.8x) is active in 4K, prefer Apple's 240 fps FRC masters
-  // (available for all 152 clips at ~1.07x file size) for silky-smooth half-speed playback.
-  if (!onBattery && Number(screenWidth || 0) >= 2560) return wantHighFps ? "H2654k240" : "H2654k"
+  // Auto: standard 4K 30 fps HEVC (Level 5.0) on AC + high-res (>= 2560px) screens;
+  // 1080p HEVC on battery or <= 1920px panels. 4K 240 fps (Level 6.1) is opt-in via
+  // "4k-240" because its hardware decode power/heat draw is much higher.
+  if (!onBattery && Number(screenWidth || 0) >= 2560) return "H2654k"
   return "H2651080p"
 }
 
@@ -145,9 +144,9 @@ function isCacheOnlyActive(settings, onBattery) {
 
 function qualityOrderForKey(qualityKey) {
   if (qualityKey === "H2654k240") return ["H2654k240", "H2654k", "H2651080p", "H2641080p"]
-  if (qualityKey === "H2654k") return ["H2654k", "H2654k240", "H2651080p", "H2641080p"]
-  if (qualityKey === "H2641080p") return ["H2641080p", "H2651080p", "H2654k", "H2654k240"]
-  return ["H2651080p", "H2641080p", "H2654k", "H2654k240"]
+  if (qualityKey === "H2654k") return ["H2654k", "H2651080p", "H2641080p"]
+  if (qualityKey === "H2641080p") return ["H2641080p", "H2651080p", "H2654k"]
+  return ["H2651080p", "H2641080p", "H2654k"]
 }
 
 function pickVariantForClip(clip, qualityKey) {
